@@ -23,6 +23,52 @@ function when(ts) {
   return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
 }
 
+// A token received offline that this device hasn't managed to claim yet.
+function ParkedToken({ w, h, toast }) {
+  const [busy, setBusy] = useState(false)
+  const p = w.state.parked.find((x) => x.id === h.parkedId)
+  if (!p) return null
+  return (
+    <>
+      {p.lastError && (
+        <small className="error">
+          Last try{p.tries > 1 ? ` (${p.tries} so far)` : ''}: {p.lastError}
+        </small>
+      )}
+      <div className="row small">
+        <button
+          className="btn tiny primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              const r = await w.actions.claimParked(p)
+              toast(r === 'CLAIMED' ? `+${fmtSats(p.amount)} sats claimed 🌰` : r === 'FAILED' ? 'Couldn’t claim it: already spent or not yours' : 'Already trying…')
+            } catch (e) {
+              toast(errMsg(e))
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? 'Claiming…' : 'Claim now'}
+        </button>
+        <CopyBtn text={p.token} className="btn tiny">
+          Copy token
+        </CopyBtn>
+        <button
+          className="btn tiny ghost"
+          onClick={() => {
+            if (confirm('Stop trying to claim this token on this device? Copy it first if you want to claim it somewhere else.')) w.actions.forgetParked(p.id)
+          }}
+        >
+          Forget
+        </button>
+      </div>
+    </>
+  )
+}
+
 function SentToken({ w, h, toast }) {
   const [status, setStatus] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -110,6 +156,7 @@ export default function HistorySheet({ w, onClose, toast }) {
                   </small>
                   {h.memo && <small className="memo">“{h.memo}”</small>}
                   {h.type === 'ecash-out' && h.token && <SentToken w={w} h={h} toast={toast} />}
+                  {h.pending && h.parkedId && <ParkedToken w={w} h={h} toast={toast} />}
                 </div>
                 <span className="h-amt">
                   {m.sign}

@@ -381,7 +381,8 @@ function EcashIn({ w, onDone, initial = '' }) {
               onDone(`+${fmtSats(amt)} sats claimed 🌰`)
             } catch (e) {
               // Mint unreachable: fall back to checking it offline and keeping it for later
-              if (w.backend.checkOffline && (e?.unreachable || /fetch|network|Failed to/i.test(e?.message || ''))) setNetDown(true)
+              // (only for real connection trouble: any other mint error is shown as is)
+              if (w.backend.checkOffline && (e?.unreachable || /Failed to fetch|NetworkError|Load failed|network/i.test(e?.message || ''))) setNetDown(true)
               else setErr(errMsg(e))
             } finally {
               setBusy(false)

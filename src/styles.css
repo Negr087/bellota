@@ -170,6 +170,7 @@ html[data-theme='night'] .bg::after {
 }
 .balance .sync-btn:disabled { opacity: .7; cursor: default; }
 .balance .meta.transit { background: var(--warn-bg); white-space: normal; max-width: 88vw; text-align: center; }
+.balance button.link-btn { border: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; }
 .bal {
   font-family: var(--display); font-weight: 700; font-size: clamp(2.8rem, 11vw, 4.6rem); line-height: 1;
   color: #fffdf7; -webkit-text-stroke: 3px #2b1d14; paint-order: stroke fill;

@@ -110,6 +110,7 @@ const isFinal = (e) => e?.code === 11001 || /spent|witness|signature|locked|P2PK
 
 // Payments this tab is still waiting on: the background loop leaves them alone.
 const meltsInProgress = new Set()
+const claimsInProgress = new Set()
 let syncing = false
 const sentSecretsCache = new Map() // token → secrets of its proofs
 
@@ -260,6 +261,8 @@ export function useWallet() {
         if (!ref.current.parked.some((x) => x.id === p.id)) return 'CLAIMED'
         const markHist = (s, patch) => ({ ...s, history: s.history.map((h) => (h.parkedId === p.id ? { ...h, pending: false, ...patch } : h)) })
         const drop = (s) => ({ ...s, parked: s.parked.filter((x) => x.id !== p.id) })
+        if (claimsInProgress.has(p.id)) return 'BUSY' // the 4s loop and a manual retry must not race
+        claimsInProgress.add(p.id)
         try {
           const mint = await ensureMint(p.mint)
           const { proofs } = await backend.receiveToken(p.token)
@@ -267,10 +270,24 @@ export function useWallet() {
           commit((s) => markHist(drop(addProofs(s, mint, proofs)), { amount: sumOf(proofs) }))
           return 'CLAIMED'
         } catch (e) {
-          if (isNetErr(e) || !isFinal(e)) throw e
+          if (isNetErr(e) || !isFinal(e)) {
+            // Keep it, but remember why it didn't go through so the user can see it.
+            const lastError = e?.message || String(e)
+            commit((s) => ({ ...s, parked: s.parked.map((x) => (x.id === p.id ? { ...x, lastError, lastTry: Date.now(), tries: (x.tries || 0) + 1 } : x)) }))
+            throw e
+          }
           commit((s) => markHist(drop(s), { failed: true, reason: e.message }))
           return 'FAILED'
+        } finally {
+          claimsInProgress.delete(p.id)
         }
+      },
+      // Gives up on a kept token here (e.g. to claim it on another device). Returns the token.
+      forgetParked(id) {
+        const p = ref.current.parked.find((x) => x.id === id)
+        if (!p) return null
+        commit((s) => ({ ...s, parked: s.parked.filter((x) => x.id !== id), history: s.history.filter((h) => h.parkedId !== id) }))
+        return p.token
       },
 
       // 🌰 → token. `offline`: hand over existing coins without asking the mint (exact amounts only).
@@ -572,7 +589,17 @@ export function useWallet() {
   // Retry pending invoices when the app opens
   useEffect(() => {
     let alive = true
+    let running = false
     const tick = async () => {
+      if (running) return // a slow mint must not make two rounds overlap
+      running = true
+      try {
+        await round()
+      } finally {
+        running = false
+      }
+    }
+    const round = async () => {
       for (const inv of ref.current.pending) {
         if (!alive) return
         if (Date.now() - inv.ts > 1000 * 60 * 60 * 24) {
